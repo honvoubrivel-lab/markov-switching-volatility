@@ -1,0 +1,5 @@
+specification,n_parametres,loglik,AIC,BIC,graines_convergees,memes_loglik,vol_regimes (%),poids_regimes (%),meilleur_AIC,meilleur_BIC
+K=2,6,30074.624980775585,-60137.24996155117,-60094.449205585326,3/3,True,11 / 29,71 / 29,False,False
+K=3,12,30450.18187596384,-60876.36375192768,-60790.762239996,3/3,True,9 / 18 / 44,50 / 43 / 7,False,True
+K=2 + AR(1),7,30079.154140568608,-60144.308281137215,-60094.37482182408,3/3,True,11 / 29,71 / 29,False,False
+K=3 + AR(1),13,30453.93926797394,-60881.87853594788,-60789.14496865206,2/3,True,9 / 18 / 44,50 / 43 / 7,True,False

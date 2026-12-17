@@ -1,0 +1,1 @@
+"""Projet Markov-switching (Hamilton 1989) : détection de régimes de volatilité."""

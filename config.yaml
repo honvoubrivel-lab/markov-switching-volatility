@@ -1,0 +1,153 @@
+project:
+  name: markov_switching_sp500
+  output_dir: outputs
+  seed: 12345
+
+data:
+  source: yfinance            # yfinance | csv | synthetic
+  tickers: ["^GSPC", "^VIX"]  # le VIX est complémentaire, non utilisé pour trader
+  trading_asset: "^GSPC"
+  price_field: Close
+  start: "1990-01-01"
+  end: null                   # null = jusqu'à aujourd'hui
+  frequency: D                # D | W | M
+  return_type: log            # log | simple
+  csv_path: data/prices.csv
+  cache_dir: data/cache
+  use_cache: true
+  max_ffill: 3                # jours max de report de la dernière valeur pour combler un trou (hors actif de trading)
+  fallback_to_synthetic: false
+  synthetic:                  # données simulées à régimes connus, pour les tests
+    n_obs: 3000
+    mu: [0.0006, -0.0008]
+    sigma: [0.007, 0.022]
+    p_stay: [0.99, 0.95]
+
+
+model:
+  type: markov_regression     # markov_regression | markov_autoregression
+  k_regimes: 3
+  switching_variance: true
+  switching_mean: true
+  ar_order: 0
+  trend: c
+  em_iter: 50
+  search_reps: 5
+  maxiter: 200
+  stress_regime_rule: highest_variance
+
+rolling:
+  window_length: 2000         # robustesse : 3000
+  window_type: rolling        # rolling | expanding
+  reestimation_every: 5
+  min_obs: 500
+  max_steps: null             # un entier pour tester vite
+  fallback_seeds: 4           # si l'optimiseur ne converge pas : jusqu'à 4 graines de secours (2x plus d'itérations)
+
+strategy:
+  threshold_grid: [0.3, 0.5, 0.7]
+  exposure_in: 1.0
+  exposure_out: 0.0
+  delay: 1
+  transaction_cost_bp: 10
+  exit_rule: stress_only      # stress_only (principale, déclarée a priori) | not_calm (robustesse)
+  threshold: 0.5              # P(sortie) > seuil => sortie
+
+benchmark_naive:
+  short_window: 20
+  long_window: 100
+  ratio_threshold: 1.0
+  exposure_in: 1.0
+  exposure_out: 0.0
+
+evaluation:
+  periods_per_year: auto      # auto = déduit de data.frequency ; ou un entier imposé
+  periods_per_year_by_frequency: {D: 252, W: 52, M: 12}
+  oos_start: null
+  oos_end: null
+  test: block_bootstrap       # à implémenter plus tard
+  bootstrap_block_length: 20
+  bootstrap_reps: 5000
+  figures: []                 # figures de scripts/evaluer_strategies.py : [] (aucune), [png], [html] ou [png, html]
+
+
+diagnostics:
+  adf_regression: c           # c (constante) | ct | n
+  adf_autolag: AIC
+  significance: 0.05
+  plot_dpi: 130
+  log_price_axis: true        # échelle logarithmique : une hausse de x % pèse pareil en 1990 et en 2020
+  rolling_vol_window: 21      # fenêtre (en périodes) de la volatilité glissante tracée sous les rendements
+  n_extremes_labelled: 3      # nombre de jours extrêmes annotés sur le graphique des rendements
+  events:                     # événements affichés sur les graphiques : modifiables, ajoutables, supprimables
+    - {date: "1998-08-17", label: "Crise russe / LTCM"}
+    - {date: "2000-03-10", label: "Pic bulle internet"}
+    - {date: "2001-09-11", label: "11 septembre"}
+    - {date: "2008-09-15", label: "Faillite Lehman"}
+    - {date: "2020-03-16", label: "COVID-19"}
+
+estimation:
+  seeds: [1, 2, 3, 4, 5]      # graines (points de départ) testées pour vérifier la stabilité (J10)
+  start: null                 # début de la période d'estimation (null = début des données)
+  end: null                   # fin de la période d'estimation (null = fin des données)
+
+
+
+comparison:
+  seeds: [1, 2, 3]            # graines par spécification (moins que estimation.seeds pour limiter le temps de calcul)
+  specs:                      # spécifications comparées par AIC/BIC (J13) : modifiables, ajoutables, supprimables
+    - {nom: "K=2",        type: markov_regression,     k_regimes: 2, ar_order: 0}
+    - {nom: "K=3",        type: markov_regression,     k_regimes: 3, ar_order: 0}
+    - {nom: "K=2 + AR(1)", type: markov_autoregression, k_regimes: 2, ar_order: 1}
+    - {nom: "K=3 + AR(1)", type: markov_autoregression, k_regimes: 3, ar_order: 1}
+
+
+risk_free:
+  source: csv                 # constant | csv
+  annual_rate: 0.02           # utilisé seulement si source: constant
+  csv_path: data/rf_tbill3m.csv
+
+inference:
+  block_length: 20        # longueur des blocs du bootstrap (jours)
+  n_boot: 5000            # nombre de rééchantillons
+  ci_level: 0.95
+  hac_lags: null          # null = règle automatique 4*(T/100)^(2/9)
+  chunk: 250              # rééchantillons traités à la fois (limite la mémoire)
+  sous_periodes:          # fixées a priori (J34)
+    - ["1998-01-01", "2007-12-31"]
+    - ["2008-01-01", "2016-12-31"]
+    - ["2017-01-01", "2026-12-31"]
+
+
+robustesse:
+  variantes:              # la première doit être la règle de base (sert de contrôle)
+    - {nom: "Base (règle (a), seuil 0,5)", set: []}
+    - {nom: "Règle (b) : sortie si non calme", set: ["strategy.exit_rule=not_calm"]}
+    - {nom: "Seuil 0,3", set: ["strategy.threshold=0.3"]}
+    - {nom: "Seuil 0,7", set: ["strategy.threshold=0.7"]}
+    - {nom: "Naïf : seuil 1,2", set: ["benchmark_naive.ratio_threshold=1.2"]}
+    - {nom: "Naïf : seuil 1,5", set: ["benchmark_naive.ratio_threshold=1.5"]}
+    - {nom: "Délai 2 jours", set: ["strategy.delay=2"]}
+    - {nom: "Coût 5 pb", set: ["strategy.transaction_cost_bp=5"]}
+    - {nom: "Coût 20 pb", set: ["strategy.transaction_cost_bp=20"]}
+
+
+selection_k:
+  k_candidats: [2, 3, 4]
+  un_sur: null            # null = première ré-estimation de chaque année (mêmes dates que regimes_par_an) ; N = une sur N
+
+
+extension_cible_vol:           # protocole figé le 16 octobre 2026 (docs/extension_cible_vol.md) : ne rien modifier d'après un résultat
+  cible: 0.10                  # volatilité annualisée visée
+  plafond: 1.0                 # exposition maximale (1 = aucun levier)
+  bande: 0.10                  # bande de non-échange, en points d'exposition (0,10 = 10 points)
+  ewma_lambda: 0.94            # RiskMetrics, non calibré
+  ewma_init: 250               # l'EWMA démarre sur la variance des 250 premiers rendements
+  fenetre_vol_courte: 20       # concurrent : variance empirique des 20 derniers rendements
+  hac_lags: 10                 # retards de Newey-West du test de Diebold-Mariano (noyau de Bartlett)
+  seuil_test: 0.025            # deux tests principaux : 2,5 % chacun
+  annee_min_obs: 60            # une année civile compte dans l'écart à la cible seulement si elle a au moins 60 rendements (écarte les années partielles)
+  seuil_vol_excessive: 1.2     # « année à volatilité excessive » : vol réalisée > 1,2 x cible
+  sensibilites:                # déclarées, une à la fois ; rien d'autre
+    cible: [0.08, 0.12]
+    bande: [0.0, 0.05, 0.20]
